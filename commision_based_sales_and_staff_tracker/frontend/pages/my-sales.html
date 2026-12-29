@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>My Sales — Sales Tracker</title>
+<link rel="stylesheet" href="../css/style.css">
+</head>
+<body>
+<div id="app-shell"></div>
+
+<script src="../js/api.js"></script>
+<script src="../js/nav.js"></script>
+<script>
+  requireAuth('SALES_STAFF');
+  renderShell('my-sales', 'My Sales');
+
+  const content = document.getElementById('page-content');
+  content.innerHTML = `
+    <div class="page-head">
+      <div><h1>My Sales History</h1><p>Every transaction you've logged, most recent first.</p></div>
+      <a href="add-sale.html" class="btn btn-accent">+ Log a Sale</a>
+    </div>
+    <div class="stat-grid" id="sales-stats"></div>
+    <div class="card">
+      <div class="table-wrap" id="sales-table">
+        <div class="skeleton skel-row"></div><div class="skeleton skel-row"></div><div class="skeleton skel-row"></div>
+      </div>
+    </div>
+  `;
+
+  async function load() {
+    try {
+      const sales = await Api.get('/sales/mine');
+      const total = sales.reduce((s, x) => s + Number(x.saleAmount), 0);
+      document.getElementById('sales-stats').innerHTML = `
+        <div class="stat-card stat-accent-1"><div class="stat-label">Total Transactions</div><div class="stat-value">${sales.length}</div></div>
+        <div class="stat-card stat-accent-2"><div class="stat-label">Lifetime Sales Value</div><div class="stat-value mono">${formatCurrency(total)}</div></div>
+        <div class="stat-card stat-accent-3"><div class="stat-label">Average Sale</div><div class="stat-value mono">${formatCurrency(sales.length ? total / sales.length : 0)}</div></div>
+      `;
+
+      const el = document.getElementById('sales-table');
+      if (!sales.length) {
+        el.innerHTML = `<div class="empty-state"><h3>No sales logged yet</h3><p>Use "Log a Sale" to record your first transaction.</p></div>`;
+        return;
+      }
+      el.innerHTML = `
+        <table>
+          <thead><tr><th>Date & Time</th><th>Product</th><th class="num-cell">Qty</th><th class="num-cell">Amount</th><th>Notes</th></tr></thead>
+          <tbody>
+            ${sales.map(s => `
+              <tr>
+                <td>${formatDate(s.saleTimestamp)}</td>
+                <td>${s.productName}</td>
+                <td class="num-cell mono">${s.quantity}</td>
+                <td class="num-cell mono">${formatCurrency(s.saleAmount)}</td>
+                <td class="text-muted">${s.notes || '—'}</td>
+              </tr>`).join('')}
+          </tbody>
+        </table>`;
+    } catch (err) { /* toast shown */ }
+  }
+
+  load();
+</script>
+</body>
+</html>

@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sales Tracker — Log In</title>
+<link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+
+<div class="login-wrap">
+  <div class="login-card">
+    <div class="login-brand">
+      <svg width="34" height="30" viewBox="0 0 30 26" fill="none">
+        <rect x="0" y="15" width="7" height="11" rx="1.5" fill="#7B8CA6"/>
+        <rect x="11.5" y="8" width="7" height="18" rx="1.5" fill="#D9A441"/>
+        <rect x="23" y="0" width="7" height="26" rx="1.5" fill="#0E8F6B"/>
+      </svg>
+      <div>
+        <div class="brand-name">Sales Tracker</div>
+        <div class="brand-sub">Commission Engine</div>
+      </div>
+    </div>
+
+    <h1>Welcome back</h1>
+    <p class="login-sub">Log in to record sales, review commissions, and track performance.</p>
+
+    <form id="login-form">
+      <div class="field mt-16">
+        <label for="username">Username</label>
+        <input id="username" name="username" type="text" autocomplete="username" required>
+      </div>
+      <div class="field mt-16">
+        <label for="password">Password</label>
+        <input id="password" name="password" type="password" autocomplete="current-password" required>
+      </div>
+      <div id="login-error" class="error-text hidden mt-8"></div>
+      <button type="submit" class="btn btn-primary mt-24" style="width:100%;" id="login-btn">Log in</button>
+    </form>
+
+    <div class="role-hint">
+      <b>Demo credentials</b> — Manager: <span class="mono">manager1 / manager123</span><br>
+      Sales Staff: <span class="mono">tharun / staff123</span>
+    </div>
+  </div>
+</div>
+
+<script src="/js/api.js"></script>
+<script>
+  // If already logged in, skip straight to the right dashboard.
+  if (Session.isLoggedIn()) {
+    window.location.href = Session.isManager() ? '/pages/manager-dashboard.html' : '/pages/staff-dashboard.html';
+  }
+
+  const form = document.getElementById('login-form');
+  const errorBox = document.getElementById('login-error');
+  const loginBtn = document.getElementById('login-btn');
+
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    errorBox.classList.add('hidden');
+    loginBtn.disabled = true;
+    loginBtn.textContent = 'Logging in…';
+
+    const username = document.getElementById('username').value.trim();
+    const password = document.getElementById('password').value;
+
+    try {
+      const res = await fetch(`${API_BASE_URL}/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username, password }),
+      });
+      const data = await res.json().catch(() => null);
+
+      if (!res.ok) {
+        errorBox.textContent = (data && data.error) || 'Invalid login credentials.';
+        errorBox.classList.remove('hidden');
+        return;
+      }
+
+      Session.setSession({
+        token: data.token,
+        role: data.role,
+        fullName: data.fullName,
+        staffId: data.staffId,
+      });
+
+      window.location.href = data.role === 'MANAGER' ? '/pages/manager-dashboard.html' : '/pages/staff-dashboard.html';
+    } catch (err) {
+      errorBox.textContent = 'Unable to reach the server. Is the backend running?';
+      errorBox.classList.remove('hidden');
+    } finally {
+      loginBtn.disabled = false;
+      loginBtn.textContent = 'Log in';
+    }
+  });
+</script>
+</body>
+</html>

@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Add Sale — Sales Tracker</title>
+<link rel="stylesheet" href="../css/style.css">
+</head>
+<body>
+<div id="app-shell"></div>
+
+<script src="../js/api.js"></script>
+<script src="../js/nav.js"></script>
+<script>
+  requireAuth('SALES_STAFF');
+  renderShell('add-sale', 'Add Sale');
+
+  const content = document.getElementById('page-content');
+  content.innerHTML = `
+    <div class="page-head">
+      <div><h1>Log a New Sale</h1><p>Recorded under your account (${Session.getFullName()}) with an automatic timestamp.</p></div>
+    </div>
+    <div class="two-col">
+      <div class="card">
+        <form id="sale-form">
+          <div class="form-grid">
+            <div class="field span-2">
+              <label for="productId">Product</label>
+              <select id="productId" required><option value="">Loading products…</option></select>
+            </div>
+            <div class="field">
+              <label for="quantity">Quantity</label>
+              <input id="quantity" type="number" min="1" value="1" required>
+            </div>
+            <div class="field">
+              <label for="saleAmount">Sale Amount (₹)</label>
+              <input id="saleAmount" type="number" min="0.01" step="0.01" placeholder="Auto-filled from product price">
+              <span class="hint">Leave blank to auto-calculate as unit price × quantity</span>
+            </div>
+            <div class="field span-2">
+              <label for="notes">Notes (optional)</label>
+              <textarea id="notes" rows="2" placeholder="e.g. Repeat customer, bundled installation"></textarea>
+            </div>
+          </div>
+          <div id="form-error" class="error-text hidden mt-8"></div>
+          <button type="submit" class="btn btn-accent mt-24" id="submit-btn" style="width:100%;">Record Sale</button>
+        </form>
+      </div>
+      <div class="card">
+        <div class="card-head"><h2>Live Preview</h2></div>
+        <div id="preview" class="text-muted text-small">Select a product to see the estimated commission impact.</div>
+      </div>
+    </div>
+  `;
+
+  let products = [];
+  let slabs = [];
+
+  async function loadFormData() {
+    try {
+      [products, slabs] = await Promise.all([Api.get('/products/active'), Api.get('/commission/slabs')]);
+      const select = document.getElementById('productId');
+      select.innerHTML = '<option value="">Select a product</option>' +
+        products.map(p => `<option value="${p.id}" data-price="${p.unitPrice}">${p.name} — ${formatCurrency(p.unitPrice)}</option>`).join('');
+    } catch (err) { /* toast shown */ }
+  }
+
+  function updatePreview() {
+    const select = document.getElementById('productId');
+    const qty = Number(document.getElementById('quantity').value) || 0;
+    const manualAmount = document.getElementById('saleAmount').value;
+    const opt = select.options[select.selectedIndex];
+    const previewEl = document.getElementById('preview');
+
+    if (!opt || !opt.value) { previewEl.innerHTML = '<p class="text-muted text-small">Select a product to see the estimated commission impact.</p>'; return; }
+
+    const unitPrice = Number(opt.dataset.price);
+    const amount = manualAmount ? Number(manualAmount) : unitPrice * qty;
+
+    let commissionRate = null;
+    for (const s of slabs) {
+      if (amount >= Number(s.minAmount) && (s.maxAmount === null || amount <= Number(s.maxAmount))) {
+        commissionRate = s.ratePercent;
+      }
+    }
+
+    previewEl.innerHTML = `
+      <div class="flex-between mt-8"><span>Unit Price</span><span class="mono">${formatCurrency(unitPrice)}</span></div>
+      <div class="flex-between mt-8"><span>Quantity</span><span class="mono">${qty}</span></div>
+      <div class="flex-between mt-8" style="border-top:1px solid var(--line); padding-top:10px;"><span><b>This Transaction</b></span><span class="mono"><b>${formatCurrency(amount)}</b></span></div>
+      <p class="text-muted text-small mt-16">This single sale's marginal rate would be approximately <b>${commissionRate !== null ? commissionRate + '%' : 'n/a'}</b>. Your actual monthly commission is calculated progressively across all your sales — see "My Commission".</p>
+    `;
+  }
+
+  document.getElementById('productId').addEventListener('change', () => {
+    const select = document.getElementById('productId');
+    const opt = select.options[select.selectedIndex];
+    if (opt && opt.value) {
+      document.getElementById('saleAmount').placeholder = `Auto: ${formatCurrency(Number(opt.dataset.price))} × qty`;
+    }
+    updatePreview();
+  });
+  document.getElementById('quantity').addEventListener('input', updatePreview);
+  document.getElementById('saleAmount').addEventListener('input', updatePreview);
+
+  document.getElementById('sale-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const errorEl = document.getElementById('form-error');
+    errorEl.classList.add('hidden');
+    const submitBtn = document.getElementById('submit-btn');
+
+    const productId = Number(document.getElementById('productId').value);
+    const quantity = Number(document.getElementById('quantity').value);
+    const saleAmount = document.getElementById('saleAmount').value ? Number(document.getElementById('saleAmount').value) : null;
+    const notes = document.getElementById('notes').value.trim();
+
+    if (!productId) {
+      errorEl.textContent = 'Please select a product.';
+      errorEl.classList.remove('hidden');
+      return;
+    }
+
+    submitBtn.disabled = true;
+    submitBtn.textContent = 'Recording…';
+    try {
+      await Api.post('/sales', { productId, quantity, saleAmount, notes });
+      showToast('Sale recorded successfully.', 'success');
+      document.getElementById('sale-form').reset();
+      document.getElementById('quantity').value = 1;
+      updatePreview();
+    } catch (err) {
+      errorEl.textContent = err.message;
+      errorEl.classList.remove('hidden');
+    } finally {
+      submitBtn.disabled = false;
+      submitBtn.textContent = 'Record Sale';
+    }
+  });
+
+  loadFormData();
+</script>
+</body>
+</html>

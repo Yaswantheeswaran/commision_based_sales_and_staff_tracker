@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Payroll & Payslips — Sales Tracker</title>
+<link rel="stylesheet" href="../css/style.css">
+</head>
+<body>
+<div id="app-shell"></div>
+
+<div class="modal-backdrop" id="payslip-modal-backdrop">
+  <div class="modal" style="max-width:560px;">
+    <div class="modal-head no-print">
+      <h2>Payslip</h2>
+      <button class="modal-close" id="modal-close">&times;</button>
+    </div>
+    <div id="payslip-content"></div>
+    <div class="flex gap-8 mt-24 no-print" style="justify-content:flex-end;">
+      <button class="btn btn-secondary" id="close-payslip-btn">Close</button>
+      <button class="btn btn-accent" id="print-payslip-btn">Print / Save as PDF</button>
+    </div>
+  </div>
+</div>
+
+<script src="../js/api.js"></script>
+<script src="../js/nav.js"></script>
+<script>
+  requireAuth('MANAGER');
+  renderShell('payroll', 'Payroll & Payslips');
+
+  const content = document.getElementById('page-content');
+  content.innerHTML = `
+    <div class="page-head">
+      <div><h1>Monthly Payroll</h1><p>Generate itemized compensation for every staff member: base salary + commission + bonus.</p></div>
+      <div class="flex gap-8">
+        <input type="month" id="month-picker" value="${currentMonthValue()}">
+        <button class="btn btn-accent" id="generate-btn">Generate Payroll</button>
+      </div>
+    </div>
+    <div class="stat-grid" id="payroll-stats"></div>
+    <div class="card">
+      <div class="table-wrap" id="payroll-table">
+        <div class="empty-state"><h3>No payroll generated yet</h3><p>Choose a month and click "Generate Payroll" to compute compensation for all staff.</p></div>
+      </div>
+    </div>
+  `;
+
+  const backdrop = document.getElementById('payslip-modal-backdrop');
+  document.getElementById('modal-close').addEventListener('click', () => backdrop.classList.remove('open'));
+  document.getElementById('close-payslip-btn').addEventListener('click', () => backdrop.classList.remove('open'));
+  document.getElementById('print-payslip-btn').addEventListener('click', () => window.print());
+  backdrop.addEventListener('click', (e) => { if (e.target === backdrop) backdrop.classList.remove('open'); });
+
+  function monthLabel(payYear, payMonth) {
+    return `${MONTH_NAMES[payMonth - 1]} ${payYear}`;
+  }
+
+  function renderStats(payslips) {
+    const totalComp = payslips.reduce((s, p) => s + Number(p.totalCompensation), 0);
+    const totalCommission = payslips.reduce((s, p) => s + Number(p.commissionAmount), 0);
+    document.getElementById('payroll-stats').innerHTML = `
+      <div class="stat-card stat-accent-1"><div class="stat-label">Staff Paid</div><div class="stat-value">${payslips.length}</div></div>
+      <div class="stat-card stat-accent-2"><div class="stat-label">Total Commission</div><div class="stat-value mono">${formatCurrency(totalCommission)}</div></div>
+      <div class="stat-card stat-accent-3"><div class="stat-label">Total Payroll Outlay</div><div class="stat-value mono">${formatCurrency(totalComp)}</div></div>
+    `;
+  }
+
+  function renderTable(payslips) {
+    const el = document.getElementById('payroll-table');
+    if (!payslips.length) {
+      el.innerHTML = `<div class="empty-state"><h3>No payroll for this month</h3><p>Click "Generate Payroll" above.</p></div>`;
+      return;
+    }
+    el.innerHTML = `
+      <table>
+        <thead><tr><th>Staff</th><th class="num-cell">Base Salary</th><th class="num-cell">Sales</th><th class="num-cell">Commission</th><th class="num-cell">Bonus</th><th class="num-cell">Total</th><th></th></tr></thead>
+        <tbody>
+          ${payslips.map(p => `
+            <tr>
+              <td>${p.staffName}</td>
+              <td class="num-cell mono">${formatCurrency(p.baseSalary)}</td>
+              <td class="num-cell mono">${formatCurrency(p.totalSales)}</td>
+              <td class="num-cell mono">${formatCurrency(p.commissionAmount)}</td>
+              <td class="num-cell mono">${Number(p.bonusAmount) > 0 ? formatCurrency(p.bonusAmount) : '—'}</td>
+              <td class="num-cell mono"><b>${formatCurrency(p.totalCompensation)}</b></td>
+              <td><button class="btn btn-secondary btn-sm" onclick='viewPayslip(${JSON.stringify(p)})'>View Payslip</button></td>
+            </tr>`).join('')}
+        </tbody>
+      </table>`;
+  }
+
+  function viewPayslip(p) {
+    document.getElementById('payslip-content').innerHTML = `
+      <div style="border:1px solid var(--line); border-radius:12px; padding:20px;">
+        <div class="flex-between" style="border-bottom:1px solid var(--line); padding-bottom:14px; margin-bottom:14px;">
+          <div>
+            <div style="font-family:var(--font-display); font-weight:600; font-size:17px;">Commission-Based Sales Staff Tracker</div>
+            <div class="text-muted text-small">Payslip — ${monthLabel(p.payYear, p.payMonth)}</div>
+          </div>
+          <div class="ladder"><div class="ladder-bar t1"></div><div class="ladder-bar t2"></div><div class="ladder-bar t3"></div></div>
+        </div>
+        <div class="form-grid text-small">
+          <div><b>Staff Name</b><div>${p.staffName}</div></div>
+          <div><b>Email</b><div>${p.email}</div></div>
+          <div><b>Pay Period</b><div>${monthLabel(p.payYear, p.payMonth)}</div></div>
+          <div><b>Generated</b><div>${formatDate(p.generatedAt)}</div></div>
+        </div>
+        <div class="mt-24">
+          <div class="flex-between mt-8"><span>Base Salary</span><span class="mono">${formatCurrency(p.baseSalary)}</span></div>
+          <div class="flex-between mt-8"><span>Total Monthly Sales</span><span class="mono">${formatCurrency(p.totalSales)}</span></div>
+          <div class="flex-between mt-8"><span>Commission Earned</span><span class="mono">${formatCurrency(p.commissionAmount)}</span></div>
+          <div class="flex-between mt-8"><span>Performance Bonus</span><span class="mono">${formatCurrency(p.bonusAmount)}</span></div>
+          <div class="flex-between mt-16" style="border-top:1px solid var(--line); padding-top:12px;">
+            <b>Total Compensation</b><b class="mono" style="font-size:16px;">${formatCurrency(p.totalCompensation)}</b>
+          </div>
+        </div>
+      </div>
+    `;
+    backdrop.classList.add('open');
+  }
+  window.viewPayslip = viewPayslip;
+
+  document.getElementById('generate-btn').addEventListener('click', async () => {
+    const month = document.getElementById('month-picker').value;
+    const btn = document.getElementById('generate-btn');
+    btn.disabled = true;
+    btn.textContent = 'Generating…';
+    try {
+      const payslips = await Api.post(`/payroll/generate?month=${month}`, {});
+      showToast('Payroll generated for all active staff.', 'success');
+      renderStats(payslips);
+      renderTable(payslips);
+    } catch (err) { /* toast shown */ }
+    finally {
+      btn.disabled = false;
+      btn.textContent = 'Generate Payroll';
+    }
+  });
+</script>
+</body>
+</html>

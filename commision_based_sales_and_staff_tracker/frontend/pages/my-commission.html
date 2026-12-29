@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>My Commission — Sales Tracker</title>
+<link rel="stylesheet" href="../css/style.css">
+</head>
+<body>
+<div id="app-shell"></div>
+
+<script src="../js/api.js"></script>
+<script src="../js/nav.js"></script>
+<script>
+  requireAuth('SALES_STAFF');
+  renderShell('my-commission', 'My Commission');
+
+  const content = document.getElementById('page-content');
+  content.innerHTML = `
+    <div class="page-head">
+      <div><h1>My Commission Breakdown</h1><p>Exactly how your ${MONTH_NAMES[new Date().getMonth()]} commission was calculated — tier by tier, with no guesswork.</p></div>
+    </div>
+    <div class="two-col">
+      <div class="card">
+        <div class="card-head"><h2>This Month's Sales → Commission</h2></div>
+        <div id="breakdown"><div class="skeleton skel-row"></div><div class="skeleton skel-row"></div></div>
+      </div>
+      <div class="card">
+        <div class="card-head"><h2>Commission Slabs in Effect</h2></div>
+        <div id="slabs"><div class="skeleton skel-row"></div></div>
+      </div>
+    </div>
+  `;
+
+  async function load() {
+    try {
+      const [result, slabs] = await Promise.all([
+        Api.get('/commission/my-current-month'),
+        Api.get('/commission/slabs'),
+      ]);
+
+      const el = document.getElementById('breakdown');
+      if (!result.breakdown.length) {
+        el.innerHTML = `<div class="empty-state"><h3>No sales logged this month yet</h3><p>Your commission breakdown will appear here once you log a sale.</p></div>`;
+      } else {
+        el.innerHTML = `
+          <div class="stat-card stat-accent-3 mt-8" style="margin-bottom:18px;">
+            <div class="stat-label">Total Commission — This Month</div>
+            <div class="stat-value mono">${formatCurrency(result.totalCommission)}</div>
+            <div class="stat-sub">On ${formatCurrency(result.totalSales)} in total sales</div>
+          </div>
+          ${result.breakdown.map((b, i) => `
+            <div class="slab-row">
+              <div class="slab-chip t${Math.min(b.slabOrder, 3)}"></div>
+              <div class="slab-info">
+                <div class="slab-range">Tier ${b.slabOrder} — ${b.ratePercent}% on ${formatCurrency(b.amountInSlab)}</div>
+              </div>
+              <div class="slab-rate mono" style="font-size:15px;">${formatCurrency(b.commissionForSlab)}</div>
+            </div>`).join('')}
+        `;
+      }
+
+      document.getElementById('slabs').innerHTML = `
+        <div class="ladder mt-8" style="margin-bottom:14px;">
+          <div class="ladder-bar t1"></div><div class="ladder-bar t2"></div><div class="ladder-bar t3"></div>
+        </div>
+        ${slabs.map((s, i) => `
+          <div class="slab-row">
+            <div class="slab-chip t${Math.min(i + 1, 3)}"></div>
+            <div class="slab-info">
+              <div class="slab-range">${formatCurrency(s.minAmount)} ${s.maxAmount ? '– ' + formatCurrency(s.maxAmount) : 'and above'}</div>
+              <div class="text-muted text-small">Tier ${i + 1}</div>
+            </div>
+            <div class="slab-rate">${s.ratePercent}%</div>
+          </div>`).join('')}
+      `;
+    } catch (err) { /* toast shown */ }
+  }
+
+  load();
+</script>
+</body>
+</html>

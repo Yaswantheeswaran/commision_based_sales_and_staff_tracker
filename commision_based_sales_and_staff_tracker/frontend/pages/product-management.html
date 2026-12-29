@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Product Management — Sales Tracker</title>
+<link rel="stylesheet" href="../css/style.css">
+</head>
+<body>
+<div id="app-shell"></div>
+
+<div class="modal-backdrop" id="product-modal-backdrop">
+  <div class="modal">
+    <div class="modal-head">
+      <h2 id="modal-title">Add Product</h2>
+      <button class="modal-close" id="modal-close">&times;</button>
+    </div>
+    <form id="product-form">
+      <input type="hidden" id="product-id">
+      <div class="form-grid">
+        <div class="field span-2">
+          <label for="name">Product Name</label>
+          <input id="name" required>
+        </div>
+        <div class="field">
+          <label for="category">Category</label>
+          <input id="category" placeholder="e.g. Electronics">
+        </div>
+        <div class="field">
+          <label for="unitPrice">Unit Price (₹)</label>
+          <input id="unitPrice" type="number" min="0.01" step="0.01" required>
+        </div>
+      </div>
+      <div id="form-error" class="error-text hidden mt-8"></div>
+      <div class="flex gap-8 mt-24" style="justify-content:flex-end;">
+        <button type="button" class="btn btn-secondary" id="cancel-btn">Cancel</button>
+        <button type="submit" class="btn btn-accent">Save Product</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<script src="../js/api.js"></script>
+<script src="../js/nav.js"></script>
+<script>
+  requireAuth('MANAGER');
+  renderShell('products', 'Product Management');
+
+  const content = document.getElementById('page-content');
+  content.innerHTML = `
+    <div class="page-head">
+      <div><h1>Product Catalog</h1><p>Maintain the products sales staff can log transactions against.</p></div>
+      <button class="btn btn-accent" id="add-product-btn">+ Add Product</button>
+    </div>
+    <div class="card">
+      <div class="table-wrap" id="product-table">
+        <div class="skeleton skel-row"></div><div class="skeleton skel-row"></div><div class="skeleton skel-row"></div>
+      </div>
+    </div>
+  `;
+
+  const backdrop = document.getElementById('product-modal-backdrop');
+  const form = document.getElementById('product-form');
+  const modalTitle = document.getElementById('modal-title');
+  const formError = document.getElementById('form-error');
+
+  function openModal(product) {
+    formError.classList.add('hidden');
+    form.reset();
+    document.getElementById('product-id').value = product ? product.id : '';
+    modalTitle.textContent = product ? 'Edit Product' : 'Add Product';
+    if (product) {
+      document.getElementById('name').value = product.name;
+      document.getElementById('category').value = product.category || '';
+      document.getElementById('unitPrice').value = product.unitPrice;
+    }
+    backdrop.classList.add('open');
+  }
+  function closeModal() { backdrop.classList.remove('open'); }
+
+  document.getElementById('add-product-btn').addEventListener('click', () => openModal(null));
+  document.getElementById('cancel-btn').addEventListener('click', closeModal);
+  document.getElementById('modal-close').addEventListener('click', closeModal);
+  backdrop.addEventListener('click', (e) => { if (e.target === backdrop) closeModal(); });
+
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    formError.classList.add('hidden');
+    const id = document.getElementById('product-id').value;
+    const payload = {
+      name: document.getElementById('name').value.trim(),
+      category: document.getElementById('category').value.trim(),
+      unitPrice: Number(document.getElementById('unitPrice').value),
+    };
+    try {
+      if (id) {
+        await Api.put(`/products/${id}`, payload);
+        showToast('Product updated.', 'success');
+      } else {
+        await Api.post('/products', payload);
+        showToast('Product added.', 'success');
+      }
+      closeModal();
+      loadProducts();
+    } catch (err) {
+      formError.textContent = err.message;
+      formError.classList.remove('hidden');
+    }
+  });
+
+  async function deactivateProduct(id, name) {
+    if (!confirm(`Remove "${name}" from the active catalog?`)) return;
+    try {
+      await Api.del(`/products/${id}`);
+      showToast('Product deactivated.', 'success');
+      loadProducts();
+    } catch (err) { /* toast shown */ }
+  }
+
+  async function loadProducts() {
+    try {
+      const products = await Api.get('/products');
+      const el = document.getElementById('product-table');
+      if (!products.length) {
+        el.innerHTML = `<div class="empty-state"><h3>No products yet</h3><p>Add your first product to start logging sales against it.</p></div>`;
+        return;
+      }
+      el.innerHTML = `
+        <table>
+          <thead><tr><th>Product</th><th>Category</th><th class="num-cell">Unit Price</th><th>Status</th><th></th></tr></thead>
+          <tbody>
+            ${products.map(p => `
+              <tr>
+                <td>${p.name}</td>
+                <td>${p.category || '—'}</td>
+                <td class="num-cell mono">${formatCurrency(p.unitPrice)}</td>
+                <td>${p.active ? '<span class="badge badge-t3">Active</span>' : '<span class="badge badge-neutral">Inactive</span>'}</td>
+                <td>
+                  <div class="flex gap-8">
+                    <button class="btn btn-secondary btn-sm" onclick='editProduct(${JSON.stringify(p)})'>Edit</button>
+                    ${p.active ? `<button class="btn btn-danger btn-sm" onclick="deactivateProduct(${p.id}, '${p.name.replace(/'/g, "\\'")}')">Deactivate</button>` : ''}
+                  </div>
+                </td>
+              </tr>`).join('')}
+          </tbody>
+        </table>`;
+    } catch (err) { /* toast shown */ }
+  }
+
+  function editProduct(product) { openModal(product); }
+  window.editProduct = editProduct;
+  window.deactivateProduct = deactivateProduct;
+
+  loadProducts();
+</script>
+</body>
+</html>

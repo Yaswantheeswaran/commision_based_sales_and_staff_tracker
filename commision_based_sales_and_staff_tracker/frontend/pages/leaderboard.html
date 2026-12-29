@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Leaderboard — Sales Tracker</title>
+<link rel="stylesheet" href="../css/style.css">
+</head>
+<body>
+<div id="app-shell"></div>
+
+<script src="../js/api.js"></script>
+<script src="../js/nav.js"></script>
+<script>
+  requireAuth();
+  renderShell('leaderboard', 'Leaderboard');
+
+  const myStaffId = Session.getStaffId();
+  const content = document.getElementById('page-content');
+  content.innerHTML = `
+    <div class="page-head">
+      <div><h1>Performance Leaderboard</h1><p>Monthly sales ranking across all staff.</p></div>
+      <div class="field pill-input">
+        <input type="month" id="month-picker" value="${currentMonthValue()}">
+      </div>
+    </div>
+    <div class="card">
+      <div class="table-wrap" id="leaderboard-table">
+        <div class="skeleton skel-row"></div><div class="skeleton skel-row"></div><div class="skeleton skel-row"></div>
+      </div>
+    </div>
+  `;
+
+  function rankClass(rank) {
+    if (rank === 1) return 'rank-1';
+    if (rank === 2) return 'rank-2';
+    if (rank === 3) return 'rank-3';
+    return 'rank-n';
+  }
+
+  async function load(month) {
+    const el = document.getElementById('leaderboard-table');
+    try {
+      const entries = await Api.get(`/leaderboard?month=${month}`);
+      if (!entries.length) {
+        el.innerHTML = `<div class="empty-state"><h3>No sales recorded for this month</h3><p>Rankings will appear as soon as sales are logged.</p></div>`;
+        return;
+      }
+      el.innerHTML = `
+        <table>
+          <thead><tr><th>Rank</th><th>Staff</th><th class="num-cell">Transactions</th><th class="num-cell">Total Sales</th><th class="num-cell">Commission Earned</th></tr></thead>
+          <tbody>
+            ${entries.map(e => `
+              <tr style="${myStaffId && e.staffId === myStaffId ? 'background:#F0F6F3' : ''}">
+                <td><span class="rank-badge ${rankClass(e.rank)}">${e.rank}</span></td>
+                <td>${e.staffName} ${myStaffId && e.staffId === myStaffId ? '<span class="badge badge-t3">You</span>' : ''}</td>
+                <td class="num-cell mono">${e.transactionCount}</td>
+                <td class="num-cell mono">${formatCurrency(e.totalSales)}</td>
+                <td class="num-cell mono">${formatCurrency(e.commissionEarned)}</td>
+              </tr>`).join('')}
+          </tbody>
+        </table>`;
+    } catch (err) { /* toast shown */ }
+  }
+
+  document.getElementById('month-picker').addEventListener('change', (e) => load(e.target.value));
+  load(currentMonthValue());
+</script>
+</body>
+</html>

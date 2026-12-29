@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Manager Dashboard — Sales Tracker</title>
+<link rel="stylesheet" href="../css/style.css">
+</head>
+<body>
+<div id="app-shell"></div>
+
+<script src="../js/api.js"></script>
+<script src="../js/nav.js"></script>
+<script>
+  requireAuth('MANAGER');
+  renderShell('dashboard', 'Manager Dashboard');
+
+  const content = document.getElementById('page-content');
+  content.innerHTML = `
+    <div class="page-head">
+      <div>
+        <h1>Overview</h1>
+        <p>Store performance for ${MONTH_NAMES[new Date().getMonth()]} ${new Date().getFullYear()}</p>
+      </div>
+    </div>
+
+    <div class="stat-grid" id="stat-grid">
+      ${Array(4).fill('<div class="stat-card"><div class="skeleton skel-row" style="width:60%"></div><div class="skeleton skel-row" style="width:40%;height:26px"></div></div>').join('')}
+    </div>
+
+    <div class="two-col">
+      <div class="card">
+        <div class="card-head">
+          <h2>Top Performers This Month</h2>
+          <a href="leaderboard.html" class="btn btn-secondary btn-sm">View full leaderboard</a>
+        </div>
+        <div class="table-wrap" id="top-performers">
+          <div class="skeleton skel-row"></div><div class="skeleton skel-row"></div><div class="skeleton skel-row"></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head"><h2>Commission Ladder</h2></div>
+        <div id="ladder-summary"><div class="skeleton skel-row"></div></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <h2>Recent Sales</h2>
+        <a href="sales-management.html" class="btn btn-secondary btn-sm">View all sales</a>
+      </div>
+      <div class="table-wrap" id="recent-sales">
+        <div class="skeleton skel-row"></div><div class="skeleton skel-row"></div><div class="skeleton skel-row"></div>
+      </div>
+    </div>
+  `;
+
+  async function load() {
+    try {
+      const [staff, sales, leaderboard, slabs] = await Promise.all([
+        Api.get('/staff'),
+        Api.get('/sales'),
+        Api.get('/leaderboard'),
+        Api.get('/commission/slabs'),
+      ]);
+
+      const activeStaff = staff.filter(s => s.active);
+      const now = new Date();
+      const monthSales = sales.filter(s => {
+        const d = new Date(s.saleTimestamp);
+        return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear();
+      });
+      const totalSales = monthSales.reduce((sum, s) => sum + Number(s.saleAmount), 0);
+      const totalCommission = leaderboard.reduce((sum, e) => sum + Number(e.commissionEarned), 0);
+
+      document.getElementById('stat-grid').innerHTML = `
+        <div class="stat-card stat-accent-1">
+          <div class="stat-label">Active Sales Staff</div>
+          <div class="stat-value">${activeStaff.length}</div>
+          <div class="stat-sub">${staff.length - activeStaff.length} inactive</div>
+        </div>
+        <div class="stat-card stat-accent-2">
+          <div class="stat-label">This Month's Sales</div>
+          <div class="stat-value mono">${formatCurrency(totalSales)}</div>
+          <div class="stat-sub">${monthSales.length} transactions</div>
+        </div>
+        <div class="stat-card stat-accent-3">
+          <div class="stat-label">Commission Payable</div>
+          <div class="stat-value mono">${formatCurrency(totalCommission)}</div>
+          <div class="stat-sub">Across all sales staff</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">Top Performer</div>
+          <div class="stat-value" style="font-size:18px">${leaderboard[0] ? leaderboard[0].staffName : '—'}</div>
+          <div class="stat-sub">${leaderboard[0] ? formatCurrency(leaderboard[0].totalSales) + ' in sales' : 'No sales yet'}</div>
+        </div>
+      `;
+
+      const topThree = leaderboard.slice(0, 5);
+      document.getElementById('top-performers').innerHTML = topThree.length ? `
+        <table>
+          <thead><tr><th>Rank</th><th>Staff</th><th class="num-cell">Sales</th><th class="num-cell">Commission</th></tr></thead>
+          <tbody>
+            ${topThree.map(e => `
+              <tr>
+                <td><span class="rank-badge ${e.rank === 1 ? 'rank-1' : e.rank === 2 ? 'rank-2' : e.rank === 3 ? 'rank-3' : 'rank-n'}">${e.rank}</span></td>
+                <td>${e.staffName}</td>
+                <td class="num-cell mono">${formatCurrency(e.totalSales)}</td>
+                <td class="num-cell mono">${formatCurrency(e.commissionEarned)}</td>
+              </tr>`).join('')}
+          </tbody>
+        </table>` : `<div class="empty-state"><h3>No sales recorded yet</h3><p>The leaderboard will populate once staff log sales.</p></div>`;
+
+      document.getElementById('ladder-summary').innerHTML = `
+        <div class="ladder mt-8" style="margin-bottom:14px;">
+          <div class="ladder-bar t1"></div><div class="ladder-bar t2"></div><div class="ladder-bar t3"></div>
+        </div>
+        ${slabs.map((s, i) => `
+          <div class="slab-row">
+            <div class="slab-chip t${i + 1}"></div>
+            <div class="slab-info">
+              <div class="slab-range">${formatCurrency(s.minAmount)} ${s.maxAmount ? '– ' + formatCurrency(s.maxAmount) : 'and above'}</div>
+              <div class="text-muted text-small">Tier ${i + 1}</div>
+            </div>
+            <div class="slab-rate">${s.ratePercent}%</div>
+          </div>`).join('')}
+        <a href="commission-settings.html" class="btn btn-secondary btn-sm mt-16" style="width:100%;">Edit slabs</a>
+      `;
+
+      const recent = sales.slice(0, 6);
+      document.getElementById('recent-sales').innerHTML = recent.length ? `
+        <table>
+          <thead><tr><th>Date</th><th>Staff</th><th>Product</th><th class="num-cell">Amount</th></tr></thead>
+          <tbody>
+            ${recent.map(s => `
+              <tr>
+                <td>${formatDate(s.saleTimestamp)}</td>
+                <td>${s.staffName}</td>
+                <td>${s.productName}</td>
+                <td class="num-cell mono">${formatCurrency(s.saleAmount)}</td>
+              </tr>`).join('')}
+          </tbody>
+        </table>` : `<div class="empty-state"><h3>No transactions yet</h3><p>Sales logged by staff will appear here instantly.</p></div>`;
+
+    } catch (err) {
+      console.error(err);
+    }
+  }
+
+  load();
+</script>
+</body>
+</html>

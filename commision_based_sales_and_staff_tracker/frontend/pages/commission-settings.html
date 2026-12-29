@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Commission Settings — Sales Tracker</title>
+<link rel="stylesheet" href="../css/style.css">
+</head>
+<body>
+<div id="app-shell"></div>
+
+<div class="modal-backdrop" id="slab-modal-backdrop">
+  <div class="modal">
+    <div class="modal-head">
+      <h2>Add / Update Slab</h2>
+      <button class="modal-close" id="modal-close">&times;</button>
+    </div>
+    <form id="slab-form">
+      <div class="form-grid">
+        <div class="field">
+          <label for="slabOrder">Tier Order</label>
+          <input id="slabOrder" type="number" min="1" required>
+          <span class="hint">1 = lowest tier, applied first</span>
+        </div>
+        <div class="field">
+          <label for="ratePercent">Commission Rate (%)</label>
+          <input id="ratePercent" type="number" min="0.01" step="0.01" required>
+        </div>
+        <div class="field">
+          <label for="minAmount">Minimum Amount (₹)</label>
+          <input id="minAmount" type="number" min="0" step="0.01" required>
+        </div>
+        <div class="field">
+          <label for="maxAmount">Maximum Amount (₹)</label>
+          <input id="maxAmount" type="number" min="0" step="0.01" placeholder="Leave blank = open-ended">
+        </div>
+      </div>
+      <div id="form-error" class="error-text hidden mt-8"></div>
+      <div class="flex gap-8 mt-24" style="justify-content:flex-end;">
+        <button type="button" class="btn btn-secondary" id="cancel-btn">Cancel</button>
+        <button type="submit" class="btn btn-accent">Save Slab</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<script src="../js/api.js"></script>
+<script src="../js/nav.js"></script>
+<script>
+  requireAuth('MANAGER');
+  renderShell('commission', 'Commission Settings');
+
+  const content = document.getElementById('page-content');
+  content.innerHTML = `
+    <div class="page-head">
+      <div><h1>Commission Slab Configuration</h1><p>Define the progressive commission tiers applied to every staff member's monthly sales.</p></div>
+      <button class="btn btn-accent" id="add-slab-btn">+ Add Tier</button>
+    </div>
+    <div class="two-col">
+      <div class="card">
+        <div class="card-head"><h2>Current Slabs</h2></div>
+        <div id="slab-list"><div class="skeleton skel-row"></div></div>
+      </div>
+      <div class="card">
+        <div class="card-head"><h2>Try a Calculation</h2></div>
+        <p class="text-muted text-small mt-8">See exactly how a monthly sales figure would be split across tiers.</p>
+        <div class="field mt-16">
+          <label for="preview-amount">Monthly Sales Amount (₹)</label>
+          <input id="preview-amount" type="number" min="0" step="0.01" placeholder="e.g. 125000">
+        </div>
+        <div id="preview-result" class="mt-16"></div>
+      </div>
+    </div>
+  `;
+
+  const backdrop = document.getElementById('slab-modal-backdrop');
+  const form = document.getElementById('slab-form');
+  const formError = document.getElementById('form-error');
+
+  document.getElementById('add-slab-btn').addEventListener('click', () => {
+    form.reset();
+    formError.classList.add('hidden');
+    backdrop.classList.add('open');
+  });
+  document.getElementById('cancel-btn').addEventListener('click', () => backdrop.classList.remove('open'));
+  document.getElementById('modal-close').addEventListener('click', () => backdrop.classList.remove('open'));
+  backdrop.addEventListener('click', (e) => { if (e.target === backdrop) backdrop.classList.remove('open'); });
+
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    formError.classList.add('hidden');
+    const payload = {
+      slabOrder: Number(document.getElementById('slabOrder').value),
+      ratePercent: Number(document.getElementById('ratePercent').value),
+      minAmount: Number(document.getElementById('minAmount').value),
+      maxAmount: document.getElementById('maxAmount').value ? Number(document.getElementById('maxAmount').value) : null,
+    };
+    try {
+      await Api.post('/commission/slabs', payload);
+      showToast('Commission slab saved.', 'success');
+      backdrop.classList.remove('open');
+      loadSlabs();
+    } catch (err) {
+      formError.textContent = err.message;
+      formError.classList.remove('hidden');
+    }
+  });
+
+  async function deleteSlab(id) {
+    if (!confirm('Delete this commission tier?')) return;
+    try {
+      await Api.del(`/commission/slabs/${id}`);
+      showToast('Slab removed.', 'success');
+      loadSlabs();
+    } catch (err) { /* toast shown */ }
+  }
+  window.deleteSlab = deleteSlab;
+
+  let cachedSlabs = [];
+
+  async function loadSlabs() {
+    try {
+      cachedSlabs = await Api.get('/commission/slabs');
+      const el = document.getElementById('slab-list');
+      if (!cachedSlabs.length) {
+        el.innerHTML = `<div class="empty-state"><h3>No slabs configured</h3><p>Add at least one tier to enable commission calculation.</p></div>`;
+        return;
+      }
+      el.innerHTML = cachedSlabs.map((s, i) => `
+        <div class="slab-row">
+          <div class="slab-chip t${Math.min(i + 1, 3)}"></div>
+          <div class="slab-info">
+            <div class="slab-range">${formatCurrency(s.minAmount)} ${s.maxAmount ? '– ' + formatCurrency(s.maxAmount) : 'and above'}</div>
+            <div class="text-muted text-small">Tier ${s.slabOrder}</div>
+          </div>
+          <div class="slab-rate">${s.ratePercent}%</div>
+          <button class="btn btn-danger btn-sm" onclick="deleteSlab(${s.id})">Remove</button>
+        </div>`).join('');
+    } catch (err) { /* toast shown */ }
+  }
+
+  document.getElementById('preview-amount').addEventListener('input', async (e) => {
+    const val = e.target.value;
+    const resultEl = document.getElementById('preview-result');
+    if (!val || Number(val) <= 0) { resultEl.innerHTML = ''; return; }
+    try {
+      // We don't have a public "preview" endpoint by staffId, so we approximate
+      // client-side using the same slabs the backend uses, purely for preview —
+      // the authoritative number always comes from the backend on payslips.
+      let remaining = Number(val);
+      let totalCommission = 0;
+      let previousMax = 0;
+      const rows = [];
+      for (const slab of cachedSlabs) {
+        if (remaining <= 0) break;
+        const ceiling = slab.maxAmount;
+        const capacity = ceiling ? Math.max(ceiling - previousMax, 0) : remaining;
+        const amountInSlab = Math.min(remaining, capacity);
+        if (amountInSlab > 0) {
+          const commission = amountInSlab * (slab.ratePercent / 100);
+          totalCommission += commission;
+          rows.push(`<div class="flex-between text-small mt-8"><span>Tier ${slab.slabOrder} @ ${slab.ratePercent}%</span><span class="mono">${formatCurrency(amountInSlab)} → ${formatCurrency(commission)}</span></div>`);
+          remaining -= amountInSlab;
+        }
+        previousMax = ceiling || previousMax;
+      }
+      resultEl.innerHTML = `
+        ${rows.join('')}
+        <div class="flex-between mt-16" style="border-top:1px solid var(--line); padding-top:12px;">
+          <b>Total Commission</b><b class="mono">${formatCurrency(totalCommission)}</b>
+        </div>`;
+    } catch (err) { /* ignore */ }
+  });
+
+  loadSlabs();
+</script>
+</body>
+</html>
