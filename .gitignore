@@ -1,0 +1,22 @@
+# Java build files
+backend/target/
+*.class
+*.jar
+
+# Environment and secret files
+.env
+.env.*
+!.env.example
+application-local.properties
+
+# IDE files
+.idea/
+.vscode/
+*.iml
+
+# Logs
+*.log
+
+# Operating system files
+.DS_Store
+Thumbs.db
